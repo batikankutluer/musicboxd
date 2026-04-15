@@ -26,9 +26,10 @@ export default async function ProfilePage({
   const isOwner = user?.id === profile.id;
 
   // Fetch user's reviews
+  // Fetch reviews with album data
   const { data: reviews } = await supabase
     .from("reviews")
-    .select("*")
+    .select("*, albums(id, mbid, title, artist_name, cover_art_url, primary_type)")
     .eq("user_id", profile.id)
     .order("created_at", { ascending: false })
     .limit(20);

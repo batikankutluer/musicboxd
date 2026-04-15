@@ -4,6 +4,15 @@ import { createClient } from "@/lib/supabase/client";
 import { useRouter } from "next/navigation";
 import styles from "./profile.module.css";
 
+interface Album {
+  id: string;
+  mbid: string;
+  title: string;
+  artist_name: string;
+  cover_art_url: string | null;
+  primary_type: string | null;
+}
+
 interface Profile {
   id: string;
   username: string;
@@ -21,6 +30,19 @@ interface Review {
   rating: number | null;
   content: string | null;
   created_at: string;
+  listen_date: string | null;
+  albums: Album | null;
+}
+
+function StarDisplay({ rating }: { rating: number }) {
+  const full = Math.floor(rating);
+  const half = rating % 1 >= 0.5;
+  return (
+    <span className={styles.stars}>
+      {"★".repeat(full)}
+      {half && "½"}
+    </span>
+  );
 }
 
 export default function ProfileClient({
@@ -42,10 +64,6 @@ export default function ProfileClient({
   };
 
   const initial = profile.display_name?.[0]?.toUpperCase() || profile.username[0].toUpperCase();
-  const memberSince = new Date(profile.created_at).toLocaleDateString("tr-TR", {
-    year: "numeric",
-    month: "long",
-  });
 
   return (
     <div className={styles.profilePage}>
@@ -81,7 +99,7 @@ export default function ProfileClient({
 
             <div className={styles.stats}>
               <div className={styles.stat}>
-                <span className={styles.statNumber}>{profile.reviews_count}</span>
+                <span className={styles.statNumber}>{reviews.length}</span>
                 <span className={styles.statLabel}>Yorum</span>
               </div>
               <div className={styles.stat}>
@@ -125,12 +143,55 @@ export default function ProfileClient({
             </p>
           </div>
         ) : (
-          <div>
+          <div className={styles.reviewList}>
             {reviews.map((review) => (
-              <div key={review.id} style={{ padding: "16px 0", borderBottom: "1px solid var(--border-light)" }}>
-                {review.rating && <span>⭐ {review.rating}</span>}
-                {review.content && <p style={{ color: "var(--text-secondary)", marginTop: 4 }}>{review.content}</p>}
-              </div>
+              <a
+                key={review.id}
+                href={review.albums ? `/album/${review.albums.mbid}` : "#"}
+                className={styles.reviewCard}
+              >
+                {/* Album Cover */}
+                <div className={styles.reviewCover}>
+                  {review.albums?.cover_art_url ? (
+                    <img
+                      src={review.albums.cover_art_url}
+                      alt={review.albums.title}
+                      className={styles.reviewCoverImg}
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).style.display = "none";
+                      }}
+                    />
+                  ) : (
+                    <div className={styles.reviewCoverFallback}>🎵</div>
+                  )}
+                </div>
+
+                {/* Review Content */}
+                <div className={styles.reviewInfo}>
+                  <div className={styles.reviewHeader}>
+                    <h3 className={styles.reviewAlbumTitle}>
+                      {review.albums?.title || "Bilinmeyen Albüm"}
+                    </h3>
+                    {review.rating && <StarDisplay rating={review.rating} />}
+                  </div>
+                  <p className={styles.reviewArtist}>
+                    {review.albums?.artist_name || "Bilinmeyen Sanatçı"}
+                    {review.listen_date && (
+                      <span className={styles.reviewDate}>
+                        {" · "}
+                        {new Date(review.listen_date).toLocaleDateString("tr-TR", {
+                          day: "numeric",
+                          month: "short",
+                          year: "numeric",
+                        })}
+                      </span>
+                    )}
+                  </p>
+                  {review.content && (
+                    <p className={styles.reviewContent}>{review.content}</p>
+                  )}
+                </div>
+              </a>
             ))}
           </div>
         )}
