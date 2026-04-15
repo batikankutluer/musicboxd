@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, use } from "react";
+import { createClient } from "@/lib/supabase/client";
 import styles from "./album.module.css";
 
 interface AlbumData {
@@ -42,21 +43,47 @@ function StarRatingInteractive({
   onChange: (v: number) => void;
 }) {
   const [hover, setHover] = useState<number | null>(null);
+
+  // Half-star support: clicking left half = x.0, right half = x.5 would be complex
+  // Instead: support 0.5 increments via half-star buttons
+  const stars = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
   const display = hover ?? value;
 
   return (
-    <div className={styles.starRow}>
-      {[1, 2, 3, 4, 5].map((star) => (
-        <button
-          key={star}
-          className={`${styles.star} ${display >= star ? styles.starFilled : ""}`}
-          onClick={() => onChange(star === value ? 0 : star)}
-          onMouseEnter={() => setHover(star)}
-          onMouseLeave={() => setHover(null)}
-        >
-          ★
-        </button>
-      ))}
+    <div className={styles.ratingContainer}>
+      <div className={styles.starRow}>
+        {[1, 2, 3, 4, 5].map((star) => {
+          const isFull = display >= star;
+          const isHalf = !isFull && display >= star - 0.5;
+
+          return (
+            <div key={star} className={styles.starWrapper}>
+              {/* Left half — gives x-0.5 */}
+              <button
+                className={styles.starHalf}
+                onClick={() => onChange(star - 0.5 === value ? 0 : star - 0.5)}
+                onMouseEnter={() => setHover(star - 0.5)}
+                onMouseLeave={() => setHover(null)}
+                aria-label={`${star - 0.5} yıldız`}
+              />
+              {/* Right half — gives x.0 */}
+              <button
+                className={styles.starHalf}
+                onClick={() => onChange(star === value ? 0 : star)}
+                onMouseEnter={() => setHover(star)}
+                onMouseLeave={() => setHover(null)}
+                aria-label={`${star} yıldız`}
+              />
+              {/* Visual star */}
+              <span
+                className={`${styles.starDisplay} ${isFull ? styles.starFilled : ""} ${isHalf ? styles.starHalfFilled : ""}`}
+              >
+                ★
+              </span>
+            </div>
+          );
+        })}
+      </div>
       {value > 0 && (
         <span className={styles.ratingLabel}>{value}/5</span>
       )}
@@ -72,8 +99,20 @@ export default function AlbumPage({ params }: { params: Promise<{ mbid: string }
   const [userRating, setUserRating] = useState(0);
   const [reviewText, setReviewText] = useState("");
   const [imgError, setImgError] = useState(false);
+  const [user, setUser] = useState<{ id: string } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const supabase = createClient();
 
   useEffect(() => {
+    // Check auth
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      setUser(user);
+    });
+
+    // Fetch album
     async function fetchAlbum() {
       try {
         const res = await fetch(`/api/musicbrainz/album/${mbid}`);
@@ -88,6 +127,56 @@ export default function AlbumPage({ params }: { params: Promise<{ mbid: string }
     }
     fetchAlbum();
   }, [mbid]);
+
+  const handleSubmitReview = async () => {
+    if (!user) {
+      window.location.href = "/login";
+      return;
+    }
+    if (userRating === 0 && !reviewText.trim()) return;
+
+    setSubmitting(true);
+    setSubmitError(null);
+
+    try {
+      // First ensure album exists in our DB (cache it)
+      const artistName = album?.["artist-credit"]?.[0]?.name || "Unknown";
+      const { data: dbAlbum, error: albumErr } = await supabase
+        .from("albums")
+        .upsert({
+          mbid,
+          title: album?.title || "Unknown",
+          artist_name: artistName,
+          primary_type: album?.["primary-type"] || "Album",
+          release_date: album?.["first-release-date"] || null,
+          cover_art_url: `https://coverartarchive.org/release-group/${mbid}/front-500`,
+        }, { onConflict: "mbid" })
+        .select("id")
+        .single();
+
+      if (albumErr) throw albumErr;
+
+      // Submit review
+      const { error: reviewErr } = await supabase
+        .from("reviews")
+        .upsert({
+          user_id: user.id,
+          album_id: dbAlbum.id,
+          rating: userRating > 0 ? userRating : null,
+          content: reviewText.trim() || null,
+          listen_date: new Date().toISOString().split("T")[0],
+        }, { onConflict: "user_id,album_id" });
+
+      if (reviewErr) throw reviewErr;
+
+      setSubmitted(true);
+    } catch (err: unknown) {
+      console.error("Review submit error:", err);
+      setSubmitError(err instanceof Error ? err.message : "Yorum gönderilemedi");
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const artistName = album?.["artist-credit"]?.[0]?.name || "Unknown Artist";
   const artistMbid = album?.["artist-credit"]?.[0]?.artist?.id;
@@ -182,27 +271,51 @@ export default function AlbumPage({ params }: { params: Promise<{ mbid: string }
               </div>
             )}
 
-            {/* Rating */}
-            <div className={styles.ratingSection}>
-              <h3 className={styles.sectionLabel}>Puanla</h3>
-              <StarRatingInteractive value={userRating} onChange={setUserRating} />
-            </div>
+            {/* Rating & Review */}
+            <div className={styles.reviewCard}>
+              <div className={styles.ratingSection}>
+                <h3 className={styles.sectionLabel}>Puanla</h3>
+                <StarRatingInteractive value={userRating} onChange={setUserRating} />
+              </div>
 
-            {/* Review */}
-            <div className={styles.reviewSection}>
-              <textarea
-                className={styles.reviewInput}
-                placeholder="Bu albüm hakkında düşüncelerin..."
-                value={reviewText}
-                onChange={(e) => setReviewText(e.target.value)}
-                rows={3}
-              />
-              <button
-                className={styles.submitBtn}
-                disabled={userRating === 0 && !reviewText.trim()}
-              >
-                Yorum Yap
-              </button>
+              {submitted ? (
+                <div className={styles.successMessage}>
+                  <span>✅</span> Yorumun kaydedildi!
+                </div>
+              ) : (
+                <div className={styles.reviewSection}>
+                  <textarea
+                    className={styles.reviewInput}
+                    placeholder={user ? "Bu albüm hakkında düşüncelerin..." : "Yorum yazmak için giriş yap"}
+                    value={reviewText}
+                    onChange={(e) => setReviewText(e.target.value)}
+                    rows={3}
+                    disabled={!user}
+                  />
+
+                  {submitError && (
+                    <p className={styles.errorText}>{submitError}</p>
+                  )}
+
+                  <div className={styles.reviewActions}>
+                    <button
+                      className={styles.submitBtn}
+                      onClick={handleSubmitReview}
+                      disabled={submitting || (userRating === 0 && !reviewText.trim())}
+                    >
+                      {submitting ? "Gönderiliyor..." : user ? "Yorum Yap" : "Giriş Yap & Yorum Yap"}
+                    </button>
+                    {userRating > 0 && (
+                      <button
+                        className={styles.clearBtn}
+                        onClick={() => { setUserRating(0); setReviewText(""); }}
+                      >
+                        Temizle
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* MusicBrainz link */}

@@ -21,10 +21,21 @@ export default function SearchPage() {
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
 
+  // Simple in-memory cache to avoid re-fetching same queries
+  const [cache] = useState<Map<string, SearchResult[]>>(() => new Map());
+
   const search = useCallback(async (q: string) => {
     if (!q.trim()) {
       setResults([]);
       setSearched(false);
+      return;
+    }
+
+    const key = q.trim().toLowerCase();
+    const cached = cache.get(key);
+    if (cached) {
+      setResults(cached);
+      setSearched(true);
       return;
     }
 
@@ -33,20 +44,23 @@ export default function SearchPage() {
     try {
       const res = await fetch(`/api/musicbrainz/search?q=${encodeURIComponent(q)}&type=release-group&limit=24`);
       const data = await res.json();
-      setResults(data["release-groups"] || []);
+      const groups = data["release-groups"] || [];
+      cache.set(key, groups);
+      setResults(groups);
     } catch (err) {
       console.error("Search error:", err);
       setResults([]);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [cache]);
 
-  // Debounced search
+  // 800ms debounce — MusicBrainz allows max 1 req/sec
   useEffect(() => {
     const timer = setTimeout(() => {
-      if (query.length >= 2) search(query);
-    }, 400);
+      if (query.length >= 3) search(query);
+      else { setResults([]); setSearched(false); }
+    }, 800);
     return () => clearTimeout(timer);
   }, [query, search]);
 

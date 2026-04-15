@@ -1,13 +1,50 @@
 import { NextRequest, NextResponse } from "next/server";
+import https from "https";
 
 const MB_BASE_URL = "https://musicbrainz.org/ws/2";
 const USER_AGENT = "Musicboxd/1.0.0 (musicboxd@example.com)";
 
-/**
- * Escape Lucene special characters in query string.
- */
+// Server-side rate limiter: max 1 request per 1.2 seconds to MusicBrainz
+let lastRequestTime = 0;
+async function waitForRateLimit() {
+  const now = Date.now();
+  const elapsed = now - lastRequestTime;
+  if (elapsed < 1200) {
+    await new Promise((r) => setTimeout(r, 1200 - elapsed));
+  }
+  lastRequestTime = Date.now();
+}
+
 function escapeLucene(query: string): string {
   return query.replace(/([+\-&|!(){}[\]^"~*?:\\/])/g, "\\$1");
+}
+
+/**
+ * Use Node.js native https module to avoid Turbopack/undici ECONNRESET issues.
+ */
+function httpsGet(url: string): Promise<{ status: number; data: string }> {
+  return new Promise((resolve, reject) => {
+    const req = https.get(
+      url,
+      {
+        headers: {
+          "User-Agent": USER_AGENT,
+          Accept: "application/json",
+        },
+        timeout: 15000,
+      },
+      (res) => {
+        let data = "";
+        res.on("data", (chunk) => (data += chunk));
+        res.on("end", () => resolve({ status: res.statusCode || 500, data }));
+      }
+    );
+    req.on("error", reject);
+    req.on("timeout", () => {
+      req.destroy();
+      reject(new Error("Request timeout"));
+    });
+  });
 }
 
 export async function GET(request: NextRequest) {
@@ -29,31 +66,18 @@ export async function GET(request: NextRequest) {
     url.searchParams.set("offset", offset);
     url.searchParams.set("fmt", "json");
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 15000);
+    await waitForRateLimit();
+    const { status, data } = await httpsGet(url.toString());
 
-    const response = await fetch(url.toString(), {
-      headers: {
-        "User-Agent": USER_AGENT,
-        Accept: "application/json",
-      },
-      cache: "no-store",
-      signal: controller.signal,
-    });
-
-    clearTimeout(timeout);
-
-    if (!response.ok) {
-      const body = await response.text();
-      console.error(`[Search Error] ${response.status}: ${body}`);
+    if (status !== 200) {
+      console.error(`[Search Error] ${status}: ${data.substring(0, 200)}`);
       return NextResponse.json(
-        { error: `MusicBrainz API error: ${response.status}` },
-        { status: response.status }
+        { error: `MusicBrainz API error: ${status}` },
+        { status }
       );
     }
 
-    const data = await response.json();
-    return NextResponse.json(data);
+    return NextResponse.json(JSON.parse(data));
   } catch (err) {
     console.error("[Search] Failed:", err);
     return NextResponse.json({ error: "Failed to fetch from MusicBrainz" }, { status: 500 });

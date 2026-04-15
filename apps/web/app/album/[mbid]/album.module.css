@@ -202,40 +202,84 @@
   font-weight: 600;
 }
 
+.ratingContainer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
 .starRow {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
 }
 
-.star {
-  font-size: 28px;
-  color: var(--star-empty);
+.starWrapper {
+  position: relative;
+  width: 32px;
+  height: 32px;
+}
+
+.starHalf {
+  position: absolute;
+  top: 0;
+  width: 50%;
+  height: 100%;
   cursor: pointer;
-  transition: all var(--transition-fast);
-  line-height: 1;
   background: none;
   border: none;
   padding: 0;
+  z-index: 2;
 }
 
-.star:hover { transform: scale(1.2); }
+.starHalf:first-child { left: 0; }
+.starHalf:nth-child(2) { right: 0; }
+
+.starDisplay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-size: 30px;
+  color: var(--star-empty);
+  line-height: 1;
+  pointer-events: none;
+  transition: all 0.15s ease;
+}
 
 .starFilled {
   color: var(--star-color);
-  filter: drop-shadow(0 0 4px rgba(255, 215, 0, 0.4));
+  filter: drop-shadow(0 0 6px rgba(255, 215, 0, 0.5));
+}
+
+.starHalfFilled {
+  background: linear-gradient(90deg, var(--star-color) 50%, var(--star-empty) 50%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  filter: drop-shadow(0 0 4px rgba(255, 215, 0, 0.3));
+}
+
+.starWrapper:hover .starDisplay {
+  transform: scale(1.15);
 }
 
 .ratingLabel {
   font-size: var(--text-sm);
   color: var(--text-secondary);
-  margin-left: var(--space-2);
   font-weight: 600;
 }
 
-/* Review */
-.reviewSection {
+/* Review Card */
+.reviewCard {
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-xl);
+  padding: var(--space-5);
   margin-bottom: var(--space-4);
+}
+
+.reviewSection {
+  margin-top: var(--space-3);
 }
 
 .reviewInput {
@@ -254,11 +298,23 @@
 
 .reviewInput:focus {
   border-color: var(--accent-primary);
+  box-shadow: 0 0 0 3px rgba(224, 64, 251, 0.1);
   outline: none;
+}
+
+.reviewInput:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .reviewInput::placeholder {
   color: var(--text-muted);
+}
+
+.reviewActions {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
 }
 
 .submitBtn {
@@ -281,6 +337,42 @@
 .submitBtn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+.clearBtn {
+  padding: 8px 16px;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.clearBtn:hover {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.successMessage {
+  padding: var(--space-4);
+  background: rgba(63, 185, 80, 0.1);
+  border: 1px solid rgba(63, 185, 80, 0.3);
+  border-radius: var(--radius-lg);
+  color: var(--success);
+  font-weight: 500;
+  font-size: var(--text-sm);
+  margin-top: var(--space-3);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.errorText {
+  color: var(--error);
+  font-size: var(--text-xs);
+  margin-bottom: var(--space-2);
 }
 
 .mbLink {

@@ -1,27 +1,35 @@
 import { NextRequest, NextResponse } from "next/server";
+import https from "https";
 
 const MB_BASE_URL = "https://musicbrainz.org/ws/2";
 const USER_AGENT = "Musicboxd/1.0.0 (musicboxd@example.com)";
 
-async function mbFetchSafe(url: string): Promise<Response> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15000);
-
-  try {
-    const response = await fetch(url, {
-      headers: {
-        "User-Agent": USER_AGENT,
-        Accept: "application/json",
+/**
+ * Use Node.js native https module to avoid Turbopack/undici ECONNRESET issues.
+ */
+function httpsGet(url: string): Promise<{ status: number; data: string }> {
+  return new Promise((resolve, reject) => {
+    const req = https.get(
+      url,
+      {
+        headers: {
+          "User-Agent": USER_AGENT,
+          Accept: "application/json",
+        },
+        timeout: 15000,
       },
-      cache: "no-store",
-      signal: controller.signal,
+      (res) => {
+        let data = "";
+        res.on("data", (chunk) => (data += chunk));
+        res.on("end", () => resolve({ status: res.statusCode || 500, data }));
+      }
+    );
+    req.on("error", reject);
+    req.on("timeout", () => {
+      req.destroy();
+      reject(new Error("Request timeout"));
     });
-    clearTimeout(timeout);
-    return response;
-  } catch (err) {
-    clearTimeout(timeout);
-    throw err;
-  }
+  });
 }
 
 export async function GET(
@@ -35,17 +43,16 @@ export async function GET(
     const albumUrl = `${MB_BASE_URL}/release-group/${mbid}?inc=artists+releases+tags+ratings&fmt=json`;
     console.log(`[Album] Fetching: ${mbid}`);
 
-    const albumRes = await mbFetchSafe(albumUrl);
-    if (!albumRes.ok) {
-      const body = await albumRes.text();
-      console.error(`[Album] MB Error ${albumRes.status}: ${body}`);
+    const albumResult = await httpsGet(albumUrl);
+    if (albumResult.status !== 200) {
+      console.error(`[Album] MB Error ${albumResult.status}: ${albumResult.data.substring(0, 200)}`);
       return NextResponse.json(
-        { error: `MusicBrainz error: ${albumRes.status}` },
-        { status: albumRes.status }
+        { error: `MusicBrainz error: ${albumResult.status}` },
+        { status: albumResult.status }
       );
     }
 
-    const album = await albumRes.json();
+    const album = JSON.parse(albumResult.data);
 
     // Fetch track listing from the best release
     let tracks = null;
@@ -61,10 +68,10 @@ export async function GET(
 
       try {
         const tracksUrl = `${MB_BASE_URL}/release/${releaseId}?inc=recordings&fmt=json`;
-        const tracksRes = await mbFetchSafe(tracksUrl);
+        const tracksResult = await httpsGet(tracksUrl);
 
-        if (tracksRes.ok) {
-          tracks = await tracksRes.json();
+        if (tracksResult.status === 200) {
+          tracks = JSON.parse(tracksResult.data);
         }
       } catch (err) {
         console.error("[Album] Failed to fetch tracks:", err);
